@@ -1,0 +1,173 @@
+---
+title: "Single-Cell Variant Allele Counting with cbsniffer"
+author:
+  - name: Chris Miller
+  - name: Sridhar Nonavinkere Srivatsan
+package: cbsniffer
+output:
+  BiocStyle::html_document:
+    toc: true
+    toc_float: true
+vignette: >
+  %\VignetteIndexEntry{Single-Cell Variant Allele Counting with cbsniffer}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE,
+    comment = "#>"
+)
+```
+
+# Overview
+
+`cbsniffer` counts reference and alternate alleles per cell barcode and UMI
+(or per fragment in scATAC-seq mode) at known genomic variants directly from
+indexed single-cell BAM or CRAM files. It is the native R/Bioconductor
+companion to Python `cb_sniffer`, implemented in C++17 on top of
+`r BiocStyle::Biocpkg("Rhtslib")` so that no external Python or CLI binaries
+are required.
+
+Key capabilities:
+
+- Supports SNVs, MNPs, insertions, deletions (dash or VCF style), and complex
+  unequal-length substitutions.
+- Uses clean CIGAR parsing on the fast path, with repeat-aware left/right
+  alignment and local Smith-Waterman haplotype realignment for soft-clipped,
+  near-end, or mismatched reads at indels and complex variants.
+- Collapses reads per UMI using a 75% consensus rule (dropping discordant UMIs),
+  or per fragment in scATAC-seq mode (`atac = TRUE`).
+- Customizable cell barcode (`cell_tag`) and UMI (`umi_tag`) BAM tags for
+  10x Genomics, Visium HD, PacBio, BD Rhapsody, Drop-seq, DRAGEN, and Parse.
+- Returns standard `r BiocStyle::Biocpkg("SingleCellExperiment")` objects with
+  sparse `dgCMatrix` count assays (`alt` and `ref`) and integrates directly with
+  Seurat v4 and v5 objects.
+
+# Quick start (`SingleCellExperiment`)
+
+We demonstrate `cbsniffer` on the small bundled mouse 10x scRNA-seq BAM and
+variants shipped in `inst/extdata/`.
+
+```{r quickstart}
+library(cbsniffer)
+library(SummarizedExperiment)
+
+ext <- system.file("extdata", package = "cbsniffer")
+bam <- file.path(ext, "test.bam")
+variants <- file.path(ext, "variants.tsv")
+reference <- file.path(ext, "reference.fa.gz")
+barcodes <- file.path(ext, "barcodes.tsv")
+
+sce <- sniffVariants(
+    bam = bam,
+    variants = variants,
+    reference = reference,
+    barcodes = barcodes
+)
+sce
+```
+
+Per-variant summary metrics live in `rowData(sce)`:
+
+```{r rowdata}
+as.data.frame(rowData(sce)[, c("chr", "start_orig", "ref", "alt", "kind", "gene", "depth", "alt_count", "vaf")])
+```
+
+Always inspect both the `alt` and `ref` assays together: a cell with `alt == 0`
+is `ref only` when `ref > 0`, and `no coverage` when `ref == 0`.
+`callVariantCells()` computes per-cell VAF and 4-state genotype calls directly:
+
+```{r call-cells}
+calls <- callVariantCells(sce, "1:13625741:T>C")
+table(calls$call)
+head(calls[calls$depth > 0, ])
+```
+
+# Working alongside Seurat (v4 and v5)
+
+`cbsniffer` keeps `SeuratObject` in `Suggests` and works with both Seurat v4
+(`Assay`) and Seurat v5 (`Assay5`). Use `sniffSeurat()` to count directly for
+the cells in an existing Seurat object, or `addVariantsToSeurat()` to attach a
+`SingleCellExperiment` from `sniffVariants()` with barcode prefix/suffix/`-1`
+alignment:
+
+```{r seurat-example, eval = requireNamespace("SeuratObject", quietly = TRUE)}
+library(SeuratObject)
+library(Matrix)
+
+bcs <- readBarcodes(barcodes)
+set.seed(1)
+expr <- rsparsematrix(20, length(bcs), density = 0.25)
+expr@x <- abs(round(expr@x * 10)) + 1
+dimnames(expr) <- list(paste0("Gene", seq_len(20)), bcs)
+seurat_obj <- CreateSeuratObject(counts = expr)
+
+seurat_obj <- sniffSeurat(
+    seurat_obj,
+    bam = bam,
+    variants = variants,
+    reference = reference
+)
+
+Assays(seurat_obj)
+seurat_calls <- callVariantCells(seurat_obj, "1:13625741:T>C")
+table(seurat_calls$call)
+```
+
+> **Multi-sample note:** `sniffSeurat()` and `addVariantsToSeurat()` currently
+> target one BAM per sample (run per sample prior to `Seurat::merge()`, or pass
+> `barcode_prefix`/`barcode_suffix` when matching a single sample). Direct
+> attachment of variant calls from multiple BAMs into an already-merged Seurat
+> object is planned for a future release.
+
+# scATAC-seq mode
+
+For scATAC-seq or 10x Multiome ATAC BAMs (which have `CB` tags but no `UB` UMI
+tags), pass `atac = TRUE` so each fragment (read name) is counted once and PCR
+duplicates (`0x400`) are skipped:
+
+```{r atac}
+sce_atac <- sniffVariants(
+    bam = file.path(ext, "atac.bam"),
+    variants = file.path(ext, "atac_variants.tsv"),
+    reference = file.path(ext, "atac_reference.fa.gz"),
+    barcodes = file.path(ext, "atac_barcodes.tsv"),
+    atac = TRUE,
+    mapq = 30L
+)
+as.data.frame(rowData(sce_atac)[, c("chr", "start_orig", "ref", "alt", "kind", "depth", "alt_count", "vaf")])
+```
+
+# Parallelization with `BiocParallel`
+
+For large variant panels (e.g., 1,000–20,000 variants), pass a
+`BiocParallelParam` to parallelize across contiguous genomic chunks:
+
+```{r parallel, eval = FALSE}
+library(BiocParallel)
+sce <- sniffVariants(
+    bam = "possorted_genome_bam.bam",
+    variants = "variants.vcf.gz",
+    reference = "genome.fa",
+    barcodes = "barcodes.tsv.gz",
+    BPPARAM = MulticoreParam(workers = 4)
+)
+```
+
+# Exporting legacy `cb_sniffer` TSV and 10x matrix files
+
+```{r export}
+out_dir <- tempfile("cbsniffer_out_")
+dir.create(out_dir)
+writeSnifferTsv(sce, file.path(out_dir, "sample"))
+writeSnifferMtx(sce, file.path(out_dir, "sample_matrix"))
+list.files(out_dir, recursive = TRUE)
+```
+
+# Session info
+
+```{r session-info}
+sessionInfo()
+```

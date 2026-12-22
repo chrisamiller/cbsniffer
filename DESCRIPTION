@@ -1,0 +1,54 @@
+Package: cbsniffer
+Type: Package
+Title: Single-Cell Variant Allele Counting from Barcoded BAM and CRAM Files
+Version: 0.99.0
+Authors@R: c(
+    person("Chris", "Miller", email = "chrisamiller@gmail.com",
+           role = c("aut", "cre")),
+    person("Sridhar", "Nonavinkere Srivatsan", role = "aut")
+  )
+Description: Counts reference and alternate alleles per cell barcode and UMI
+    (or per fragment in scATAC-seq mode) at known genomic variants directly
+    from indexed single-cell BAM or CRAM alignments. Supports SNVs, MNPs,
+    insertions, deletions, and complex unequal-length substitutions using
+    CIGAR parsing, repeat-aware left/right alignment, and local Smith-Waterman
+    haplotype realignment via HTSlib, returning Bioconductor
+    SingleCellExperiment objects with optional Seurat v4/v5 integration.
+License: GPL-3
+URL: https://github.com/chrisamiller/cbsniffer
+BugReports: https://github.com/chrisamiller/cbsniffer/issues
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Depends:
+    R (>= 4.3.0)
+Imports:
+    BiocParallel,
+    GenomicRanges,
+    IRanges,
+    Matrix,
+    Rcpp,
+    S4Vectors,
+    SingleCellExperiment,
+    SummarizedExperiment,
+    methods
+LinkingTo:
+    Rcpp,
+    Rhtslib,
+    zlibbioc
+SystemRequirements: GNU make
+Suggests:
+    BiocStyle,
+    Seurat,
+    SeuratObject,
+    VariantAnnotation,
+    knitr,
+    rmarkdown,
+    testthat (>= 3.0.0)
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+biocViews:
+    SingleCell,
+    Sequencing,
+    SomaticMutations,
+    VariantAnnotation
+Config/roxygen2/version: 8.0.0
