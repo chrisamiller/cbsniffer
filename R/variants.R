@@ -392,21 +392,32 @@ missing_chroms_message <- function(variant_chrs, references, path) {
 
 unique_feature_names <- function(names) {
     names <- as.character(names)
+    n <- length(names)
+    if (n == 0L || !anyDuplicated(names)) {
+        return(names)
+    }
     taken <- new.env(hash = TRUE, parent = emptyenv())
     seen <- new.env(hash = TRUE, parent = emptyenv())
-    for (nm in names) taken[[nm]] <- TRUE
-    out <- character(length(names))
-    for (k in seq_along(names)) {
+    next_i <- new.env(hash = TRUE, parent = emptyenv())
+    for (nm in unique(names)) taken[[nm]] <- TRUE
+    out <- character(n)
+    for (k in seq_len(n)) {
         nm <- names[k]
-        cand <- nm
-        i <- 0L
-        while (exists(cand, envir = seen, inherits = FALSE) ||
-               (i > 0L && exists(cand, envir = taken, inherits = FALSE))) {
-            i <- i + 1L
+        if (!exists(nm, envir = seen, inherits = FALSE)) {
+            seen[[nm]] <- TRUE
+            out[k] <- nm
+        } else {
+            i <- if (exists(nm, envir = next_i, inherits = FALSE)) next_i[[nm]] else 1L
             cand <- paste0(nm, ".", i)
+            while (exists(cand, envir = seen, inherits = FALSE) ||
+                   exists(cand, envir = taken, inherits = FALSE)) {
+                i <- i + 1L
+                cand <- paste0(nm, ".", i)
+            }
+            next_i[[nm]] <- i + 1L
+            seen[[cand]] <- TRUE
+            out[k] <- cand
         }
-        seen[[cand]] <- TRUE
-        out[k] <- cand
     }
     out
 }
