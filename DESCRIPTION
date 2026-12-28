@@ -14,7 +14,7 @@ Description: Counts reference and alternate alleles per cell barcode and UMI
     CIGAR parsing, repeat-aware left/right alignment, and local Smith-Waterman
     haplotype realignment via HTSlib, returning Bioconductor
     SingleCellExperiment objects with optional Seurat v4/v5 integration.
-License: GPL-3
+License: MIT + file LICENSE
 URL: https://github.com/chrisamiller/cbsniffer
 BugReports: https://github.com/chrisamiller/cbsniffer/issues
 Encoding: UTF-8

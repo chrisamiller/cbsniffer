@@ -78,4 +78,4 @@ assay(sce, "ref") # sparse dgCMatrix
 
 ## License
 
-GPL-3
+MIT
