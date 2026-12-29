@@ -33,8 +33,7 @@ Imports:
     methods
 LinkingTo:
     Rcpp,
-    Rhtslib,
-    zlibbioc
+    Rhtslib
 SystemRequirements: GNU make
 Suggests:
     BiocStyle,
